@@ -3,6 +3,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using PlotWatch.Data;
 using PlotWatch.Lottery;
+using PlotWatch.Paissa;
 using PlotWatch.Travel;
 
 namespace PlotWatch.Windows;
@@ -121,11 +122,12 @@ public sealed partial class MainWindow
         var ordered = bidNewestFirst
             ? bids.OrderBy(bid => bid.CycleId is null).ThenByDescending(bid => bid.CycleId)
             : bids.OrderBy(bid => bid.CycleId is null).ThenBy(bid => bid.CycleId);
-        if (ImGui.BeginTable("##bid-records", 7, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.Resizable,
-                new Vector2(0, 240)))
+        var tableHeight = Math.Max(1, ImGui.GetContentRegionAvail().Y);
+        if (ImGui.BeginTable("##bid-records", 8, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.Resizable,
+                new Vector2(0, tableHeight)))
         {
             ImGui.TableSetupScrollFreeze(0, 1);
-            foreach (var column in new[] { "Character", "Address", "Ticket", "Outcome", "Results", "Claim deadline", "Actions" })
+            foreach (var column in new[] { "Character", "Address", "Ticket", "Entries", "Outcome", "Results", "Claim deadline", "Actions" })
                 ImGui.TableSetupColumn(column);
             ImGui.TableHeadersRow();
             foreach (var bid in ordered.ThenBy(bid => bid.WorldName).ThenBy(bid => bid.DistrictId).ThenBy(bid => bid.Ward).ThenBy(bid => bid.Plot).ThenBy(bid => bid.Id).ToArray())
@@ -147,6 +149,11 @@ public sealed partial class MainWindow
                         (bid.ResultEvidence is { } result ? $"\nResult dialog row: Addon/{result.TemplateRow}; observed: {FormatTimestampForDisplay(result.ObservedAtUtc)}\nWinning number: {bid.WinningNumber?.ToString() ?? "not displayed"}\n{result.Language}; complete localized dialog match." : "") +
                         (bid.CacheEvidence is { } cache ? $"\nAPI cache downloaded: {FormatTimestampForDisplay(cache.FetchedAtUtc)}\nAPI report timestamp (Unix): {cache.ReportUpdatedAtUnix?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"}" : ""));
                 ImGui.TableNextColumn(); ImGui.TextUnformatted(bid.TicketNumber?.ToString() ?? "Unknown");
+                ImGui.TableNextColumn();
+                var entryCount = BidEntryCountResolver.Resolve(bid, housingCache.GetValueOrDefault(bid.WorldId));
+                ImGui.TextUnformatted(entryCount?.Count.ToString(CultureInfo.InvariantCulture) ?? "—");
+                if (entryCount is { } entries && ImGui.IsItemHovered())
+                    PlotWatchTooltips.Show($"PaissaDB reported {entries.Count} entries at {FormatTimestampForDisplay(entries.ReportedAtUtc)}. Count shown only when report timestamp matches this bid's lottery cycle.");
                 ImGui.TableNextColumn(); ImGui.TextUnformatted(bid.Outcome.ToString());
                 var dates = BidPolicy.GetDates(bid);
                 ImGui.TableNextColumn(); ImGui.TextUnformatted(BidDate(dates.Results));
