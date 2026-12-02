@@ -12,7 +12,7 @@ using FFXIVClientStructs.STD;
 namespace PlotWatch.Diagnostics;
 
 /// <summary>
-/// Version-locked opt-in observation of the statically traced SystemTalk queue boundary.
+/// Exact-build opt-in observation of the statically traced SystemTalk queue boundary.
 /// No formatter invocation, gameplay-data writes, callback invocation, or retained game pointers.
 /// </summary>
 public sealed unsafe class HousingNativeProbe(IGameInteropProvider interop, ISigScanner scanner, IFramework framework,
@@ -27,6 +27,7 @@ public sealed unsafe class HousingNativeProbe(IGameInteropProvider interop, ISig
     private Hook<QueueFormat>? hook;
     private readonly HousingNativeEvidence evidence = new();
     private byte[] successTemplate = [];
+    private nint hookAddress;
     private long endTick;
     private bool enabled;
     private int readFailures;
@@ -36,6 +37,21 @@ public sealed unsafe class HousingNativeProbe(IGameInteropProvider interop, ISig
 
     public string Status { get; private set; } = "Off; native success probe requires explicit opt-in.";
 
+    public string Preflight()
+    {
+        if (disposed) return "Preflight unavailable: probe disposed; no hook installed.";
+        if (!framework.IsInFrameworkUpdateThread) return "Preflight unavailable: run on framework thread; no hook installed.";
+        try
+        {
+            var qualification = InspectCurrentBuild();
+            return $"{qualification.Summary}; preflight-installed-hook=no; runtime callback ownership and field meaning still require live verification.";
+        }
+        catch (Exception)
+        {
+            return "Preflight unavailable: executable, signature, or layout inspection failed; details withheld; no hook installed.";
+        }
+    }
+
     public string Arm(byte[] template, long tick)
     {
         Stop();
@@ -43,30 +59,13 @@ public sealed unsafe class HousingNativeProbe(IGameInteropProvider interop, ISig
         if (template.Length is < 16 or > 1024) return Status = "Unavailable: exact localized success template missing/out of bounds.";
         try
         {
+            var qualification = InspectCurrentBuild();
+            if (!qualification.CanArm)
+                return Status = $"Unavailable: {qualification.Summary}; no hook installed.";
             if (hook is null)
             {
-                var executable = Process.GetCurrentProcess().MainModule?.FileName ?? throw new InvalidOperationException();
-                var version = File.ReadAllText(Path.Combine(Path.GetDirectoryName(executable)!, "ffxivgame.ver")).Trim();
-                using var file = File.Open(executable, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                var hash = Convert.ToHexString(SHA256.HashData(file));
-                var layouts = sizeof(Utf8String) == 0x68 && sizeof(TextParameter) == 0x18 && sizeof(StdDeque<TextParameter>) == 0x28 &&
-                    Marshal.OffsetOf<Utf8String>(nameof(Utf8String.BufUsed)).ToInt32() == 0x10 &&
-                    Marshal.OffsetOf<Utf8String>(nameof(Utf8String.StringLength)).ToInt32() == 0x18 &&
-                    Marshal.OffsetOf<TextParameter>(nameof(TextParameter.ValuePtr)).ToInt32() == 0x8 &&
-                    Marshal.OffsetOf<TextParameter>(nameof(TextParameter.Type)).ToInt32() == 0x10 &&
-                    Marshal.OffsetOf<StdDeque<TextParameter>>(nameof(StdDeque<TextParameter>.Map)).ToInt32() == 0x8 &&
-                    Marshal.OffsetOf<StdDeque<TextParameter>>(nameof(StdDeque<TextParameter>.MySize)).ToInt32() == 0x20 &&
-                    sizeof(EventState) == 0x30 && Marshal.OffsetOf<EventState>(nameof(EventState.EventId)).ToInt32() == 0x8 &&
-                    Marshal.OffsetOf<EventFramework>(nameof(EventFramework.EventState1)).ToInt32() == 0x3F80 &&
-                    Marshal.OffsetOf<EventFramework>(nameof(EventFramework.EventState2)).ToInt32() == 0x3FE0 &&
-                    Marshal.OffsetOf<EventFramework>(nameof(EventFramework.Scene)).ToInt32() == 0x4018;
-                if (!HousingNativeCompatibility.Allows(version, hash, layouts))
-                    return Status = "Unavailable: game version, executable hash, or ClientStructs layout differs from inspected build. No hook installed.";
-                var address = scanner.ScanText(Signature);
-                Span<byte> actual = stackalloc byte[Prologue.Length];
-                if (!TryReadBytes(address, actual) || !actual.SequenceEqual(Prologue))
-                    return Status = "Unavailable: native queue prologue differs or is already hooked. No hook installed.";
-                hook = interop.HookFromAddress<QueueFormat>(address, Detour);
+                hook = interop.HookFromAddress<QueueFormat>(qualification.Address, Detour);
+                hookAddress = qualification.Address;
             }
             successTemplate = template.ToArray();
             evidence.Arm(sampleContext());
@@ -87,6 +86,49 @@ public sealed unsafe class HousingNativeProbe(IGameInteropProvider interop, ISig
             return Status = "Unavailable: native queue probe initialization failed; no exception payload or paths exported.";
         }
     }
+
+    private BuildQualification InspectCurrentBuild()
+    {
+        var executable = Process.GetCurrentProcess().MainModule?.FileName ?? throw new InvalidOperationException();
+        var versionPath = Path.Combine(Path.GetDirectoryName(executable)!, "ffxivgame.ver");
+        var version = File.ReadAllText(versionPath).Trim();
+        var image = File.ReadAllBytes(executable);
+        var hash = Convert.ToHexString(SHA256.HashData(image));
+        var layouts = LayoutsMatch();
+        var profile = HousingNativeCompatibility.Allows(version, hash, layouts);
+        var occurrences = HousingNativeCompatibility.CountExactMatches(image, Prologue);
+        var hasOwnedHook = hook is not null && hookAddress != 0;
+        var ownedHookCanBeReused = hasOwnedHook && !hook!.IsEnabled;
+        var address = hasOwnedHook ? hookAddress : scanner.ScanText(Signature);
+        var loadedMatch = false;
+        if (!hasOwnedHook)
+        {
+            Span<byte> actual = stackalloc byte[Prologue.Length];
+            loadedMatch = TryReadBytes(address, actual) && actual.SequenceEqual(Prologue);
+        }
+        var canArm = HousingNativeCompatibility.IsArmable(version, hash, layouts, occurrences,
+            loadedMatch, ownedHookCanBeReused);
+        var signatureStatus = ownedHookCanBeReused ? "owned-hook-reusable" :
+            hasOwnedHook ? "owned-hook-still-enabled" : loadedMatch.ToString();
+        var summary = $"version={version}; executable-sha256={hash}; profile={profile}; layouts={layouts}; " +
+            $"disk-signature-count={occurrences}; loaded-signature-match={signatureStatus}; ready-to-arm={canArm}";
+        return new(canArm, address, summary);
+    }
+
+    private static bool LayoutsMatch()
+        => sizeof(Utf8String) == 0x68 && sizeof(TextParameter) == 0x18 && sizeof(StdDeque<TextParameter>) == 0x28 &&
+            Marshal.OffsetOf<Utf8String>(nameof(Utf8String.BufUsed)).ToInt32() == 0x10 &&
+            Marshal.OffsetOf<Utf8String>(nameof(Utf8String.StringLength)).ToInt32() == 0x18 &&
+            Marshal.OffsetOf<TextParameter>(nameof(TextParameter.ValuePtr)).ToInt32() == 0x8 &&
+            Marshal.OffsetOf<TextParameter>(nameof(TextParameter.Type)).ToInt32() == 0x10 &&
+            Marshal.OffsetOf<StdDeque<TextParameter>>(nameof(StdDeque<TextParameter>.Map)).ToInt32() == 0x8 &&
+            Marshal.OffsetOf<StdDeque<TextParameter>>(nameof(StdDeque<TextParameter>.MySize)).ToInt32() == 0x20 &&
+            sizeof(EventState) == 0x30 && Marshal.OffsetOf<EventState>(nameof(EventState.EventId)).ToInt32() == 0x8 &&
+            Marshal.OffsetOf<EventFramework>(nameof(EventFramework.EventState1)).ToInt32() == 0x3F80 &&
+            Marshal.OffsetOf<EventFramework>(nameof(EventFramework.EventState2)).ToInt32() == 0x3FE0 &&
+            Marshal.OffsetOf<EventFramework>(nameof(EventFramework.Scene)).ToInt32() == 0x4018;
+
+    private sealed record BuildQualification(bool CanArm, nint Address, string Summary);
 
     private void Detour(nint manager, nint input, nint parameters, nint callback, ulong callbackParameter)
     {

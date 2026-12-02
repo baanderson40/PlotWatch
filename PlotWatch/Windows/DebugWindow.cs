@@ -149,11 +149,13 @@ public sealed class DebugWindow : Window
     private void DrawHousingCapture()
     {
         var view = housingProbe.View;
-        ImGui.TextWrapped("Probe only: no bids are created, edited, or deleted; no game actions. Optional native success probe installs a version/hash-gated hook only while armed. Stop/expiry invalidates observation context.");
+        ImGui.TextWrapped("Probe only: no bids are created, edited, or deleted; no game actions. Native compatibility preflight is read-only; the optional native success probe installs an exact-build hook only while armed. Stop/expiry invalidates observation context.");
         ImGui.TextUnformatted($"{view.Status} Remaining: {view.Remaining.TotalSeconds:F1}s");
         ImGui.TextUnformatted($"Character available: {view.Context.CharacterAvailable}; home world: {view.Context.HomeWorld}; current world: {view.Context.CurrentWorld}");
         ImGui.TextUnformatted($"Territory: {view.Context.Territory}; client language: {view.Context.Language}");
         ImGui.TextWrapped($"Native success probe: {view.NativeProbeStatus}");
+        if (ImGui.Button("Check native compatibility")) enqueueAction(DiagnosticAction.InspectNativeCompatibility);
+        ImGui.SameLine();
         ImGui.BeginDisabled(view.Armed);
         ImGui.Checkbox("All LogMessage IDs (metadata only, while armed)", ref probeAllLogIds);
         ImGui.Checkbox("Discover addon lifecycle names (names only)", ref probeAddonNames);

@@ -6,8 +6,36 @@ public static class HousingNativeCompatibility
 {
     public const string GameVersion = "2026.10.16.0000.0000";
     public const string ExecutableSha256 = "46A52AB1DBE80B9A8D6C4D4531BF66693904200C5135FACACD053EF28A5DE14A";
+    public const string NovemberGameVersion = "2026.11.25.0000.0000";
+    public const string NovemberExecutableSha256 = "7CD1FED8AC63EEF70C9E1B0F112527D05CEAE39A5DAD747FE1112C98A44E9BE6";
+
     public static bool Allows(string version, string hash, bool layoutsMatch)
-        => layoutsMatch && version == GameVersion && string.Equals(hash, ExecutableSha256, StringComparison.OrdinalIgnoreCase);
+        => layoutsMatch &&
+            (Matches(version, hash, GameVersion, ExecutableSha256) ||
+             Matches(version, hash, NovemberGameVersion, NovemberExecutableSha256));
+
+    public static bool IsArmable(string version, string hash, bool layoutsMatch, int diskSignatureCount,
+        bool loadedSignatureMatches, bool ownedHookCanBeReused)
+        => Allows(version, hash, layoutsMatch) && diskSignatureCount == 1 &&
+            (loadedSignatureMatches || ownedHookCanBeReused);
+
+    private static bool Matches(string version, string hash, string expectedVersion, string expectedHash)
+        => version == expectedVersion && string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase);
+
+    public static int CountExactMatches(ReadOnlySpan<byte> image, ReadOnlySpan<byte> signature)
+    {
+        if (signature.IsEmpty || signature.Length > image.Length) return 0;
+        var count = 0;
+        var offset = 0;
+        while (offset <= image.Length - signature.Length)
+        {
+            var relative = image[offset..].IndexOf(signature);
+            if (relative < 0) break;
+            count++;
+            offset += relative + 1;
+        }
+        return count;
+    }
 
     public static bool MatchesSuccessTemplate(ReadOnlySpan<byte> input, ReadOnlySpan<byte> template)
         => template.Length is >= 16 and <= 1024 && input.SequenceEqual(template);

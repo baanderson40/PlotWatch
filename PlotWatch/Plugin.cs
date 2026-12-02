@@ -356,11 +356,12 @@ public sealed class Plugin : IDalamudPlugin
 
     private void RunDiagnostic(DiagnosticAction action)
     {
-        if (action is DiagnosticAction.InspectHousingTemplates or DiagnosticAction.StopHousingProbe or DiagnosticAction.ClearHousingProbe)
+        if (action is DiagnosticAction.InspectHousingTemplates or DiagnosticAction.InspectNativeCompatibility or DiagnosticAction.StopHousingProbe or DiagnosticAction.ClearHousingProbe)
         {
             switch (action)
             {
                 case DiagnosticAction.InspectHousingTemplates: housingCapture.InspectTemplates(); break;
+                case DiagnosticAction.InspectNativeCompatibility: housingCapture.InspectNativeCompatibility(); break;
                 case DiagnosticAction.StopHousingProbe: housingCapture.Stop(); break;
                 case DiagnosticAction.ClearHousingProbe: housingCapture.Clear(); break;
             }

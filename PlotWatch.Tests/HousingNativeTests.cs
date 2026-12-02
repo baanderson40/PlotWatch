@@ -7,6 +7,8 @@ internal static class HousingNativeTests
     public static readonly (string Name, Action Test)[] Cases =
     [
         ("native housing probe requires exact version hash and layouts", Compatibility),
+        ("native housing probe can reuse its own retained hook after stop", RetainedHook),
+        ("native preflight signature counter counts exact overlapping matches", SignatureCount),
         ("native housing probe matches exact template bytes not instructions or errors", TemplateIdentity),
         ("native housing evidence decodes only typed bounded success-scene candidates", Candidate),
         ("native housing evidence rejects missing mistyped indirect and shifted arguments", Arguments),
@@ -40,6 +42,31 @@ internal static class HousingNativeTests
         Equal(false, HousingNativeCompatibility.Allows("2026.10.06.0000.0000", hash, true));
         Equal(false, HousingNativeCompatibility.Allows(version, "wrong", true));
         Equal(false, HousingNativeCompatibility.Allows(version, hash, false));
+        Equal(true, HousingNativeCompatibility.Allows(HousingNativeCompatibility.NovemberGameVersion,
+            HousingNativeCompatibility.NovemberExecutableSha256.ToLowerInvariant(), true));
+        Equal(false, HousingNativeCompatibility.Allows(HousingNativeCompatibility.NovemberGameVersion, hash, true));
+        Equal(false, HousingNativeCompatibility.Allows(version, HousingNativeCompatibility.NovemberExecutableSha256, true));
+        Equal(false, HousingNativeCompatibility.Allows(HousingNativeCompatibility.NovemberGameVersion,
+            HousingNativeCompatibility.NovemberExecutableSha256, false));
+    }
+
+    private static void SignatureCount()
+    {
+        Equal(0, HousingNativeCompatibility.CountExactMatches([1, 2, 3], []));
+        Equal(0, HousingNativeCompatibility.CountExactMatches([1, 2], [1, 2, 3]));
+        Equal(1, HousingNativeCompatibility.CountExactMatches([0, 1, 2, 3, 4], [1, 2, 3]));
+        Equal(2, HousingNativeCompatibility.CountExactMatches([1, 2, 1, 2, 1], [1, 2, 1]));
+    }
+
+    private static void RetainedHook()
+    {
+        var version = HousingNativeCompatibility.NovemberGameVersion;
+        var hash = HousingNativeCompatibility.NovemberExecutableSha256;
+        Equal(true, HousingNativeCompatibility.IsArmable(version, hash, true, 1, true, false));
+        Equal(true, HousingNativeCompatibility.IsArmable(version, hash, true, 1, false, true));
+        Equal(false, HousingNativeCompatibility.IsArmable(version, hash, true, 2, false, true));
+        Equal(false, HousingNativeCompatibility.IsArmable(version, hash, false, 1, false, true));
+        Equal(false, HousingNativeCompatibility.IsArmable(version, "wrong", true, 1, false, true));
     }
 
     private static void TemplateIdentity()

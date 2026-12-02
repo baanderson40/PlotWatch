@@ -20,6 +20,7 @@ public enum DiagnosticAction
     CancelPaissaRequest,
     ClearHistory,
     InspectHousingTemplates,
+    InspectNativeCompatibility,
     StopHousingProbe,
     ClearHousingProbe,
 }

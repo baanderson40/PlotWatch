@@ -71,6 +71,12 @@ public sealed unsafe class HousingCaptureDiagnostics : IDisposable
         else state.SetNativeProbeStatus("Off; native success probe not requested. No native hook enabled.", DateTimeOffset.UtcNow);
     }
 
+    public void InspectNativeCompatibility()
+    {
+        RequireFrameworkThread();
+        state.SetNativeProbeStatus(nativeProbe.Preflight(), DateTimeOffset.UtcNow);
+    }
+
     public void Stop()
     {
         StopNative();
