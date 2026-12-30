@@ -1,0 +1,17 @@
+{
+  "Author": "baanderson40",
+  "Name": "PlotWatch",
+  "InternalName": "PlotWatch",
+  "Punchline": "Track housing lotteries, bids, and available plots.",
+  "Description": "Tracks housing lottery bids and results, shows live plot availability from PaissaDB, and keeps a watchlist of plots. Lifestream is optional for plot travel. Use /plotwatch (or /pw) to open.",
+  "ApplicableVersion": "any",
+  "RepoUrl": "https://github.com/baanderson40/PlotWatch",
+  "IconUrl": "https://raw.githubusercontent.com/baanderson40/PlotWatch/main/images/icon.png",
+  "Tags": [
+    "housing",
+    "lottery",
+    "tracking"
+  ],
+  "AcceptsFeedback": true,
+  "FeedbackMessage": "Please report issues or suggestions via GitHub."
+}
