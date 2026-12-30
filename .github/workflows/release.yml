@@ -124,6 +124,6 @@ jobs:
             -f "client_payload[repo]=${{ github.repository }}" `
             -f "client_payload[tag]=${{ github.ref_name }}"
 
-      - name: Dispatch skipped
+      - name: "Warn: dispatch token missing"
         if: env.DISPATCH_TOKEN == ''
         run: echo "::warning::REPO_DISPATCH_TOKEN not set; repo.json updates on its 12h schedule."
