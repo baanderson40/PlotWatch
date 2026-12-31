@@ -44,5 +44,6 @@
         <Compile Include="..\PlotWatch\Paissa\PaissaHousingSorting.cs" Link="Production\PaissaHousingSorting.cs" />
         <Compile Include="..\PlotWatch\Windows\PlotWatchTab.cs" Link="Production\PlotWatchTab.cs" />
         <Compile Include="..\PlotWatch\Windows\TooltipPlacement.cs" Link="Production\TooltipPlacement.cs" />
+        <Compile Include="..\PlotWatch\Windows\NumberInput.cs" Link="Production\NumberInput.cs" />
     </ItemGroup>
 </Project>

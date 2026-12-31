@@ -53,7 +53,8 @@ public sealed class PlotTravel(IPlotTravelBackend backend, Func<bool> isLoggedIn
     public bool Busy { get; private set; }
     public bool OwnsRequest { get; private set; }
     public PlotDestination? Destination { get; private set; }
-    public string Status { get; private set; } = "Travel uses optional Lifestream.";
+    public const string IdleStatus = "Travel uses optional Lifestream.";
+    public string Status { get; private set; } = IdleStatus;
     public bool CanStop => Available && Busy && OwnsRequest;
 
     public void Refresh()

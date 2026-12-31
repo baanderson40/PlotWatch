@@ -30,41 +30,44 @@ public sealed partial class MainWindow
 
     private void DrawWatchedPlots(DateTimeOffset now)
     {
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.TextUnformatted($"Tracked plots ({watchedPlots.Data.Plots.Count}) — shared across characters");
-        if (watchedPlots.Error is { } error) ImGui.TextWrapped(error);
-        if (watchedPlots.IsReadOnly) ImGui.TextWrapped("Watchlist is read-only. Bids, settings, and the API cache are separate files.");
-        if (watchedPlots.CanRestoreBackup && ImGui.SmallButton("Restore watchlist backup..."))
+        var theme = PlotWatchTheme.Current;
+        PlotWatchUi.BeginCard("watched-plots");
+        ImGui.TextColored(theme.Gold, "Tracked plots");
+        ImGui.SameLine();
+        PlotWatchUi.InlinePill($"{watchedPlots.Data.Plots.Count}", theme.Gold, "Plots you track. Shared across characters.");
+        if (watchedPlots.Error is { } error) PlotWatchUi.Wrapped(error);
+        if (watchedPlots.IsReadOnly) PlotWatchUi.Wrapped("Watchlist is read-only. Bids, settings, and the API cache are separate files.");
+        if (watchedPlots.CanRestoreBackup && PlotWatchUi.Button("Restore watchlist backup...", "Choose to restore the readable backup of your watchlist.", small: true))
             ImGui.OpenPopup("Restore watchlist backup");
         if (ImGui.BeginPopupModal("Restore watchlist backup", ImGuiWindowFlags.AlwaysAutoResize))
         {
             ImGui.TextWrapped("Restore displayed watchlist backup? The unreadable original will be preserved in a separate file.");
             if (watchedPlots.Error is { } recoveryError) ImGui.TextWrapped(recoveryError);
-            if (ImGui.Button("Restore backup##watch") && watchedPlots.RestoreBackup())
+            if (PlotWatchUi.Button("Restore backup##watch", "Restore the backup. The unreadable original is kept in a separate file.") && watchedPlots.RestoreBackup())
             {
                 foreach (var world in housingCache.Values) watchedPlots.ObserveWorld(world);
                 ImGui.CloseCurrentPopup();
             }
             ImGui.SameLine();
-            if (ImGui.Button("Cancel##watch")) ImGui.CloseCurrentPopup();
+            if (PlotWatchUi.Button("Cancel##watch", "Close without restoring.")) ImGui.CloseCurrentPopup();
             ImGui.EndPopup();
         }
         if (watchedPlots.Data.Plots.Count == 0)
         {
-            ImGui.TextWrapped("Right-click a plot number in Available Houses to track it.");
+            PlotWatchUi.Wrapped("Right-click a plot number in Available Houses to track it.");
+            PlotWatchUi.EndCard();
             return;
         }
 
         foreach (var group in WatchedPlotPolicy.GroupByWorld(watchedPlots.Data.Plots, housingCache))
         {
             ImGui.PushID(group.WorldId);
-            if (ImGui.Button($"{group.WorldName} ({group.Plots.Count}) ▾###watched-world-dropdown"))
+            if (PlotWatchUi.DropdownButton("watched-world-dropdown", $"{group.WorldName} ({group.Plots.Count})",
+                    "Open tracked plots for this server. Click outside the popup or press Escape to close."))
             {
                 watchedPopupPosition = new(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y);
                 ImGui.OpenPopup("watched-world-popup");
             }
-            if (ImGui.IsItemHovered()) PlotWatchTooltips.Show("Open tracked plots for this server. Click outside the popup or press Escape to close.");
             if (ImGui.IsPopupOpen("watched-world-popup"))
             {
                 var viewport = ImGui.GetWindowViewport();
@@ -78,12 +81,13 @@ public sealed partial class MainWindow
                 var viewport = ImGui.GetWindowViewport();
                 var maximumPosition = Vector2.Max(viewport.WorkPos, viewport.WorkPos + viewport.WorkSize - ImGui.GetWindowSize());
                 ImGui.SetWindowPos(Vector2.Clamp(watchedPopupPosition, viewport.WorkPos, maximumPosition));
-                ImGui.TextUnformatted($"{group.WorldName} — tracked plots ({group.Plots.Count})");
+                PlotWatchUi.SectionHeader($"{group.WorldName} — tracked plots ({group.Plots.Count})");
                 DrawWatchedWorldTable(group, now);
                 ImGui.EndPopup();
             }
             ImGui.PopID();
         }
+        PlotWatchUi.EndCard();
     }
 
     private void DrawWatchedWorldTable(WatchedPlotGroup group, DateTimeOffset now)
@@ -97,7 +101,7 @@ public sealed partial class MainWindow
         ImGui.TableSetupColumn("Reported status", ImGuiTableColumnFlags.None, 0, (uint)WatchedPlotSortColumn.ReportedStatus);
         ImGui.TableSetupColumn("Cache age", ImGuiTableColumnFlags.None, 0, (uint)WatchedPlotSortColumn.CacheAge);
         ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.NoSort);
-        ImGui.TableHeadersRow();
+        PlotWatchUi.HeadersRow();
         var sortColumn = WatchedPlotSortColumn.Address;
         var ascending = true;
         var specs = ImGui.TableGetSortSpecs();
@@ -132,10 +136,12 @@ public sealed partial class MainWindow
                 : "PaissaDB-reported count; may belong to an earlier period. Not reported does not mean zero.");
             ImGui.TableNextColumn();
             if (view.Availability == WatchedPlotAvailability.Listed && plot is not null)
-                ImGui.TextUnformatted(PaissaHousingPolicy.GetReportedStatusLabel(plot.LottoPhase, plot.LottoPhaseUntil, now));
+                PlotWatchUi.InlinePill(PaissaHousingPolicy.GetReportedStatusLabel(plot.LottoPhase, plot.LottoPhaseUntil, now),
+                    StatusColor(plot.LottoPhase, PaissaHousingPolicy.GetReportedStatusTiming(plot.LottoPhase, plot.LottoPhaseUntil, now) == PaissaReportTiming.Outdated));
             else
-                ImGui.TextUnformatted(view.Availability == WatchedPlotAvailability.NotInLatestListings
-                    ? "Not in latest listings" : view.CacheOlderThanSaved ? "Waiting for newer cached data" : "Waiting for cached data");
+                PlotWatchUi.InlinePill(view.Availability == WatchedPlotAvailability.NotInLatestListings
+                    ? "Not in latest listings" : view.CacheOlderThanSaved ? "Waiting for newer cached data" : "Waiting for cached data",
+                    PlotWatchTheme.Current.Dim);
             if (ImGui.IsItemHovered())
             {
                 var lines = new List<string>();
@@ -154,7 +160,8 @@ public sealed partial class MainWindow
                 if (housingWorldStatuses.TryGetValue(address.WorldId, out var status)) lines.Add(status);
                 PlotWatchTooltips.Show(lines.ToArray());
             }
-            if (view.Historical && plot is not null) ImGui.TextDisabled("Details: last known");
+            if (view.Historical && plot is not null)
+                PlotWatchUi.InlinePill("details: last known", PlotWatchTheme.Current.Dim, "Other details shown are from the last listing PlotWatch saw.");
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(view.DownloadedAtUtc is { } downloaded ? FormatAge(downloaded, now) : "No cache loaded");
             if (ImGui.IsItemHovered() && view.DownloadedAtUtc is { } download)
@@ -163,15 +170,18 @@ public sealed partial class MainWindow
             var destination = new PlotDestination(address.WorldId, world?.World.Name ?? watch.WorldName, address.DistrictId, address.Ward, address.Plot);
             var reason = plotTravel.GetDisabledReason(destination);
             ImGui.BeginDisabled(reason is not null);
-            if (ImGui.SmallButton("Travel to")) requestTravel(destination);
+            var travelTo = ImGui.SmallButton("Travel to");
             ImGui.EndDisabled();
-            if (reason is not null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) PlotWatchTooltips.Show(reason);
+            PlotWatchUi.Tip("Travel to this plot with Lifestream.", reason);
+            if (travelTo) requestTravel(destination);
             ImGui.SameLine();
             ImGui.BeginDisabled(watchedPlots.IsReadOnly);
-            if (ImGui.SmallButton("Untrack") && watchedPlots.Untrack(address) &&
+            var untrack = PlotWatchUi.DangerButton("Untrack", small: true,
+                tooltip: watchedPlots.IsReadOnly ? "Watchlist is read-only until storage is recovered." : "Stop tracking this plot.");
+            ImGui.EndDisabled();
+            if (untrack && watchedPlots.Untrack(address) &&
                 !watchedPlots.Data.Plots.Any(item => item.Address.WorldId == group.WorldId))
                 ImGui.CloseCurrentPopup();
-            ImGui.EndDisabled();
             ImGui.PopID();
         }
         ImGui.EndTable();

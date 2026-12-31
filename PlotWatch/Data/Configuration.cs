@@ -6,13 +6,17 @@ namespace PlotWatch.Data;
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
-    public const int CurrentVersion = 12;
+    public const int CurrentVersion = 13;
+    public const string DefaultThemeId = "sapphire-gold";
 
     public int Version { get; set; } = CurrentVersion;
 
     public int DefaultTab { get; set; } = (int)PlotWatchTab.Dashboard;
 
     public float TextScalePercent { get; set; } = 100f;
+
+    // Unknown ids fall back to the default theme when drawn; empty ids are repaired in Normalize.
+    public string ThemeId { get; set; } = DefaultThemeId;
 
     public bool DisplayLotteryTimesInUtc { get; set; }
     public bool AutomaticallyRecordBids { get; set; }
@@ -42,10 +46,11 @@ public sealed class Configuration : IPluginConfiguration
     {
         if (DefaultTab < 0 || DefaultTab >= Enum.GetValues<PlotWatchTab>().Length)
             DefaultTab = (int)PlotWatchTab.Dashboard;
-        else if ((PlotWatchTab)DefaultTab == PlotWatchTab.Sweeps)
+        else if ((PlotWatchTab)DefaultTab is PlotWatchTab.Sweeps or PlotWatchTab.Alerts)
             DefaultTab = (int)PlotWatchTab.Dashboard;
 
         TextScalePercent = Math.Clamp(TextScalePercent, 75f, 150f);
+        if (string.IsNullOrWhiteSpace(ThemeId)) ThemeId = DefaultThemeId;
         HousingWorldIds ??= [];
         HousingDistrictIds ??= [339, 340, 341, 641, 979];
         HousingDistrictIds.RemoveAll(id => id < 0);
@@ -76,6 +81,7 @@ public sealed class Configuration : IPluginConfiguration
     {
         DefaultTab = (int)PlotWatchTab.Dashboard;
         TextScalePercent = 100f;
+        ThemeId = DefaultThemeId;
         DisplayLotteryTimesInUtc = false;
         AutomaticallyRecordBids = false;
         ChatNotificationsEnabled = true;

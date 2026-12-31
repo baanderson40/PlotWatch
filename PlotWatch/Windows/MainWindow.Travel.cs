@@ -45,21 +45,34 @@ public sealed partial class MainWindow
         DrawPlotMenuNote("Uses Lifestream settings and housing paths. Travel only; no placard interaction or bidding.");
     }
 
+    // Live travel feedback only: shown once PlotWatch has something to say about a travel request.
     private void DrawTravelStatus()
     {
+        if (plotTravel.Status == PlotTravel.IdleStatus && !plotTravel.CanStop) return;
         ImGui.Separator();
         ImGui.TextWrapped(plotTravel.Status);
         if (plotTravel.Destination is { } destination)
             ImGui.TextWrapped($"Requested destination: {destination.Label}");
-        if (plotTravel.Busy)
-            ImGui.TextUnformatted(plotTravel.OwnsRequest ? "Lifestream: busy (PW travel requested)" : "Lifestream: busy");
-        else
-            ImGui.TextDisabled(plotTravel.Available ? "Lifestream: idle" : "Lifestream: unavailable");
         if (plotTravel.CanStop)
         {
-            if (ImGui.SmallButton("Stop travel")) stopTravel();
-            if (ImGui.IsItemHovered())
-                PlotWatchTooltips.Show("Aborts Lifestream's current task queue and movement, including any other queued tasks.");
+            if (PlotWatchUi.Button("Stop travel", "Aborts Lifestream's current task queue and movement, including any other queued tasks.", small: true))
+                stopTravel();
         }
+    }
+
+    private void DrawDependencies()
+    {
+        var theme = PlotWatchTheme.Current;
+        PlotWatchUi.BeginCard("dependencies", "Dependencies");
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Lifestream");
+        ImGui.SameLine();
+        if (plotTravel.Busy)
+            PlotWatchUi.InlinePill(plotTravel.OwnsRequest ? "busy (PW travel requested)" : "busy", theme.Warn,
+                "Lifestream is running a task. PlotWatch uses it only for optional plot travel.");
+        else
+            PlotWatchUi.InlinePill(plotTravel.Available ? "idle" : "unavailable", plotTravel.Available ? theme.Good : theme.Dim,
+                plotTravel.Available ? "Lifestream is ready for plot travel." : "Lifestream is optional. Install and load it to enable plot travel.");
+        PlotWatchUi.EndCard();
     }
 }

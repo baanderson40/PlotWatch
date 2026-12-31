@@ -49,6 +49,7 @@ public sealed partial class MainWindow : Window
         (641, "Shirogane"), (979, "Empyreum"),
     ];
     private PlotWatchTab? requestedTab;
+    private PlotWatchTheme? activeTheme;
     private LotteryScheduleSnapshot? lotterySnapshot;
     private Vector2 scheduleDetailsPopupPosition;
 
@@ -114,7 +115,6 @@ public sealed partial class MainWindow : Window
                 DrawTab(PlotWatchTab.Dashboard, "Dashboard", DrawDashboard);
                 DrawTab(PlotWatchTab.Houses, "Available Houses", DrawHouses);
                 DrawTab(PlotWatchTab.Bids, "My Bids", DrawBids);
-                DrawTab(PlotWatchTab.Alerts, "Alerts", DrawPlaceholder);
                 DrawTab(PlotWatchTab.Settings, "Settings", DrawSettings);
                 ImGui.EndTabBar();
             }
@@ -131,17 +131,14 @@ public sealed partial class MainWindow : Window
 
     public override void PreDraw()
     {
-        PlotWatchTheme.Push();
-        var scale = ImGuiHelpers.GlobalScale;
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 12f * scale);
-        ImGui.PushStyleVar(ImGuiStyleVar.TabRounding, 9f * scale);
-        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 6f * scale);
+        activeTheme = PlotWatchTheme.Get(configuration.ThemeId);
+        activeTheme.Push();
     }
 
     public override void PostDraw()
     {
-        ImGui.PopStyleVar(3);
-        PlotWatchTheme.Pop();
+        activeTheme?.Pop();
+        activeTheme = null;
     }
 
     public void SelectDefaultTab() => requestedTab = (PlotWatchTab)configuration.DefaultTab;
@@ -241,25 +238,27 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        var theme = PlotWatchTheme.Current;
         var phaseName = snapshot.CurrentPhase == LotteryPhase.Application ? "Application Period" : "Results Period";
         var activePeriod = snapshot.CurrentPhase == LotteryPhase.Application ? snapshot.Application : snapshot.Results;
         var nextPeriod = snapshot.CurrentPhase == LotteryPhase.Application ? snapshot.Results : snapshot.Application;
 
-        ImGui.TextUnformatted("Housing Lottery");
+        PlotWatchUi.BeginCard("lottery");
+        ImGui.TextColored(theme.Gold, "Housing Lottery");
         ImGui.SameLine();
-        if (ImGui.SmallButton("Details ▾"))
+        if (PlotWatchUi.DropdownButton("lottery-details-button", "Details", "Show both periods, the schedule rules and the timer source.", small: true))
         {
             scheduleDetailsPopupPosition = new(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y);
             ImGui.OpenPopup("##lottery-details");
         }
+        PlotWatchUi.RightAlignedPill(phaseName, snapshot.CurrentPhase == LotteryPhase.Application ? theme.Good : theme.Accent,
+            "The housing lottery's current nine-day cycle period.");
         DrawScheduleDetailsPopup(snapshot);
 
-        ImGui.Separator();
-        ImGui.TextUnformatted(phaseName);
-        ImGui.SameLine();
         ImGui.TextUnformatted($"Ends in {LotterySchedule.FormatRemaining(snapshot.Remaining)}");
-        ImGui.TextWrapped($"{GetActivePeriodSummary(snapshot.CurrentPhase)} until {FormatOverviewTime(activePeriod.EndsAtUtc)}");
-        ImGui.TextWrapped($"Next: {GetPeriodLabel(nextPeriod.Phase)} · {FormatOverviewTime(nextPeriod.StartsAtUtc)}");
+        PlotWatchUi.Wrapped($"{GetActivePeriodSummary(snapshot.CurrentPhase)} until {FormatOverviewTime(activePeriod.EndsAtUtc)}");
+        PlotWatchUi.Wrapped($"Next: {GetPeriodLabel(nextPeriod.Phase)} · {FormatOverviewTime(nextPeriod.StartsAtUtc)}");
+        PlotWatchUi.EndCard();
 
         DrawBidSummary(snapshot.NowUtc);
         DrawWatchedPlots(snapshot.NowUtc);
@@ -281,24 +280,25 @@ public sealed partial class MainWindow : Window
         var maximumPosition = Vector2.Max(popupViewport.WorkPos,
             popupViewport.WorkPos + popupViewport.WorkSize - ImGui.GetWindowSize());
         ImGui.SetWindowPos(Vector2.Clamp(scheduleDetailsPopupPosition, popupViewport.WorkPos, maximumPosition));
-        ImGui.TextUnformatted("Housing Lottery — Details");
-        ImGui.Separator();
+        PlotWatchUi.SectionHeader("Housing Lottery — Details");
         DrawPeriodDetails(snapshot.Application);
         ImGui.Spacing();
         DrawPeriodDetails(snapshot.Results);
         ImGui.Spacing();
         ImGui.TextWrapped("Schedule uses a fixed 9-day cycle: 5 application days followed by 4 results days. Individual bid deadlines may differ.");
         ImGui.TextWrapped("Source: Xenoveritas FFXIV Event/Maintenance Timers");
-        if (ImGui.SmallButton("Open source"))
+        if (PlotWatchUi.Button("Open source", "Open the Xenoveritas timer page in your browser.", small: true))
             Dalamud.Utility.Util.OpenLink("https://xenoveritas.org/static/ffxiv/timer.html");
         ImGui.EndPopup();
     }
 
     private void DrawPeriodDetails(LotteryPeriodOccurrence period)
     {
+        var theme = PlotWatchTheme.Current;
         ImGui.TextUnformatted(GetPeriodLabel(period.Phase));
         ImGui.SameLine();
-        ImGui.TextDisabled(period.IsActive ? "ACTIVE" : "UPCOMING");
+        PlotWatchUi.InlinePill(period.IsActive ? "ACTIVE" : "UPCOMING", period.IsActive ? theme.Good : theme.Dim,
+            period.IsActive ? "This period is running now." : "This period has not started yet.");
         ImGui.TextWrapped(period.Phase == LotteryPhase.Application
             ? LotterySchedule.ApplicationExplanation
             : LotterySchedule.ResultsExplanation);
@@ -355,7 +355,7 @@ public sealed partial class MainWindow : Window
                 DrawEligibilityFilters();
                 DrawPhaseFilters();
                 DrawReportedStatusFilters();
-                if (ImGui.Button("Reset Filters"))
+                if (PlotWatchUi.Button("Reset Filters", "Restore the default districts, sizes, eligibility, periods and statuses. World selection is kept."))
                     ResetHousingFilters();
             }
             ImGui.EndChild();
@@ -365,7 +365,6 @@ public sealed partial class MainWindow : Window
         ImGui.SameLine();
         if (ImGui.BeginChild("##housing-results", new Vector2(0, 0), false))
         {
-            ImGui.TextDisabled("Right-click a plot number to travel or track. * = tracked on Dashboard.");
             DrawHousingResults();
         }
         ImGui.EndChild();
@@ -376,57 +375,60 @@ public sealed partial class MainWindow : Window
         var style = ImGui.GetStyle();
         var labels = new[] { "World", "DC", "All", "Clear" };
         var textWidth = labels.Sum(label => ImGui.CalcTextSize(label).X);
-        return textWidth + labels.Length * style.FramePadding.X * 2f
+        var shortcuts = textWidth + labels.Length * style.FramePadding.X * 2f
             + (labels.Length - 1) * style.ItemSpacing.X
             + style.WindowPadding.X * 2f + 20f;
+        // The widest switch label must fit beside its track, plus the scrollbar.
+        var switches = PlotWatchUi.SwitchWidth("Not reported / Unrecognized") + style.WindowPadding.X * 2f + 24f * ImGuiHelpers.GlobalScale;
+        return Math.Max(shortcuts, switches);
     }
 
     private void DrawWorldFilters()
     {
-        if (ImGui.CollapsingHeader("Worlds", ImGuiTreeNodeFlags.DefaultOpen))
-        {
-            if (ImGui.SmallButton("World"))
-            {
-                selectedHousingWorldIds.Clear();
-                if (homeWorldId is { } home && housingWorlds.Any(world => world.Id == home))
-                    selectedHousingWorldIds.Add(home);
-            }
-            ImGui.SameLine();
-            if (ImGui.SmallButton("DC"))
-            {
-                selectedHousingWorldIds.Clear();
-                if (homeWorldId is { } home && housingWorlds.FirstOrDefault(world => world.Id == home) is { } homeWorld)
-                    selectedHousingWorldIds.UnionWith(housingWorlds.Where(world => world.DataCenterId == homeWorld.DataCenterId).Select(world => world.Id));
-            }
-            ImGui.SameLine();
-            if (ImGui.SmallButton("All"))
-                selectedHousingWorldIds.UnionWith(housingWorlds.Select(world => world.Id));
-            ImGui.SameLine();
-            if (ImGui.SmallButton("Clear"))
-                selectedHousingWorldIds.Clear();
+        if (!PlotWatchUi.ChevronHeader("Worlds", true, tooltip: "Choose which worlds' plots appear in the table."))
+            return;
 
-            foreach (var group in housingWorlds.GroupBy(world => world.DataCenterName).OrderBy(group => group.Key))
+        if (PlotWatchUi.Button("World", "Select only your home world.", small: true))
+        {
+            selectedHousingWorldIds.Clear();
+            if (homeWorldId is { } home && housingWorlds.Any(world => world.Id == home))
+                selectedHousingWorldIds.Add(home);
+        }
+        ImGui.SameLine();
+        if (PlotWatchUi.Button("DC", "Select every world in your home data center.", small: true))
+        {
+            selectedHousingWorldIds.Clear();
+            if (homeWorldId is { } home && housingWorlds.FirstOrDefault(world => world.Id == home) is { } homeWorld)
+                selectedHousingWorldIds.UnionWith(housingWorlds.Where(world => world.DataCenterId == homeWorld.DataCenterId).Select(world => world.Id));
+        }
+        ImGui.SameLine();
+        if (PlotWatchUi.Button("All", "Select every world.", small: true))
+            selectedHousingWorldIds.UnionWith(housingWorlds.Select(world => world.Id));
+        ImGui.SameLine();
+        if (PlotWatchUi.Button("Clear", "Deselect every world.", small: true))
+            selectedHousingWorldIds.Clear();
+
+        foreach (var group in housingWorlds.GroupBy(world => world.DataCenterName).OrderBy(group => group.Key))
+        {
+            var groupName = group.Key;
+            var worlds = group.OrderBy(world => world.Name).ToArray();
+            var checkedCount = worlds.Count(world => selectedHousingWorldIds.Contains(world.Id));
+            var isHome = string.Equals(groupName, HomeDataCenterName(), StringComparison.Ordinal);
+            if (!PlotWatchUi.ChevronHeader($"{groupName}##dc-{groupName}", isHome, $"{checkedCount}/{worlds.Length}",
+                    $"Worlds in the {groupName} data center."))
+                continue;
+
+            ImGui.Indent(8f * ImGuiHelpers.GlobalScale);
+            foreach (var world in worlds)
             {
-                var groupName = group.Key;
-                var worlds = group.OrderBy(world => world.Name).ToArray();
-                var checkedCount = worlds.Count(world => selectedHousingWorldIds.Contains(world.Id));
-                var treeFlags = ImGuiTreeNodeFlags.SpanAvailWidth;
-                if (string.Equals(groupName, HomeDataCenterName(), StringComparison.Ordinal))
-                    treeFlags |= ImGuiTreeNodeFlags.DefaultOpen;
-                if (ImGui.TreeNodeEx($"{groupName}##dc-{groupName}", treeFlags, $"{groupName}  {checkedCount}/{worlds.Length}"))
+                var selected = selectedHousingWorldIds.Contains(world.Id);
+                if (PlotWatchUi.Switch($"{world.Name}##world-{world.Id}", ref selected, $"Show plots from {world.Name}."))
                 {
-                    foreach (var world in worlds)
-                    {
-                        var selected = selectedHousingWorldIds.Contains(world.Id);
-                        if (ImGui.Checkbox($"{world.Name}##world-{world.Id}", ref selected))
-                        {
-                            if (selected) selectedHousingWorldIds.Add(world.Id);
-                            else selectedHousingWorldIds.Remove(world.Id);
-                        }
-                    }
-                    ImGui.TreePop();
+                    if (selected) selectedHousingWorldIds.Add(world.Id);
+                    else selectedHousingWorldIds.Remove(world.Id);
                 }
             }
+            ImGui.Unindent(8f * ImGuiHelpers.GlobalScale);
         }
     }
 
@@ -435,12 +437,12 @@ public sealed partial class MainWindow : Window
 
     private void DrawDistrictFilters()
     {
-        if (!ImGui.CollapsingHeader("Districts", ImGuiTreeNodeFlags.DefaultOpen))
+        if (!PlotWatchUi.ChevronHeader("Districts", true, tooltip: "Residential districts to show."))
             return;
         foreach (var (id, name) in HousingDistricts)
         {
             var selected = selectedDistrictIds.Contains(id);
-            if (ImGui.Checkbox(name, ref selected))
+            if (PlotWatchUi.Switch(name, ref selected, $"Show plots in {name}."))
             {
                 if (selected) selectedDistrictIds.Add(id);
                 else selectedDistrictIds.Remove(id);
@@ -450,26 +452,26 @@ public sealed partial class MainWindow : Window
 
     private void DrawSizeFilters()
     {
-        if (!ImGui.CollapsingHeader("Size", ImGuiTreeNodeFlags.DefaultOpen))
+        if (!PlotWatchUi.ChevronHeader("Size", true, tooltip: "Plot sizes to show."))
             return;
-        DrawNullableIntCheckbox("Small", 0, selectedSizes);
-        DrawNullableIntCheckbox("Medium", 1, selectedSizes);
-        DrawNullableIntCheckbox("Large", 2, selectedSizes);
+        DrawNullableIntSwitch("Small", 0, selectedSizes);
+        DrawNullableIntSwitch("Medium", 1, selectedSizes);
+        DrawNullableIntSwitch("Large", 2, selectedSizes);
     }
 
     private void DrawEligibilityFilters()
     {
-        if (!ImGui.CollapsingHeader("Eligibility", ImGuiTreeNodeFlags.DefaultOpen))
+        if (!PlotWatchUi.ChevronHeader("Eligibility", true, tooltip: "Who can buy the plot: a Free Company, a person, or either."))
             return;
-        DrawEligibilityCheckbox("Free Company", PaissaEligibilityFilter.FreeCompany);
-        DrawEligibilityCheckbox("Personal & FC", PaissaEligibilityFilter.PersonalAndFreeCompany);
-        DrawEligibilityCheckbox("Personal", PaissaEligibilityFilter.Personal);
+        DrawEligibilitySwitch("Free Company", PaissaEligibilityFilter.FreeCompany, "Plots only a Free Company can buy.");
+        DrawEligibilitySwitch("Personal & FC", PaissaEligibilityFilter.PersonalAndFreeCompany, "Plots that either a person or a Free Company can buy.");
+        DrawEligibilitySwitch("Personal", PaissaEligibilityFilter.Personal, "Plots only a person can buy.");
     }
 
-    private void DrawEligibilityCheckbox(string label, PaissaEligibilityFilter option)
+    private void DrawEligibilitySwitch(string label, PaissaEligibilityFilter option, string tip)
     {
         var selected = selectedEligibility.Contains(option);
-        if (ImGui.Checkbox(label, ref selected))
+        if (PlotWatchUi.Switch(label, ref selected, tip))
         {
             if (selected) selectedEligibility.Add(option);
             else selectedEligibility.Remove(option);
@@ -478,17 +480,17 @@ public sealed partial class MainWindow : Window
 
     private void DrawPhaseFilters()
     {
-        if (!ImGui.CollapsingHeader("Period", ImGuiTreeNodeFlags.DefaultOpen))
+        if (!PlotWatchUi.ChevronHeader("Period", true, tooltip: "Which lottery period each plot is calculated to be in."))
             return;
-        DrawPhaseCheckbox("Entry", PaissaPhaseFilter.Entry);
-        DrawPhaseCheckbox("Results", PaissaPhaseFilter.Results);
-        DrawPhaseCheckbox("Unknown / Not applicable", PaissaPhaseFilter.Unknown);
+        DrawPhaseSwitch("Entry", PaissaPhaseFilter.Entry, "Plots in the application (entry) period.");
+        DrawPhaseSwitch("Results", PaissaPhaseFilter.Results, "Plots in the results period.");
+        DrawPhaseSwitch("Unknown / Not applicable", PaissaPhaseFilter.Unknown, "Plots whose purchase system gives no lottery period.");
     }
 
-    private void DrawPhaseCheckbox(string label, PaissaPhaseFilter option)
+    private void DrawPhaseSwitch(string label, PaissaPhaseFilter option, string tip)
     {
         var selected = selectedPhases.Contains(option);
-        if (ImGui.Checkbox(label, ref selected))
+        if (PlotWatchUi.Switch(label, ref selected, tip))
         {
             if (selected) selectedPhases.Add(option);
             else selectedPhases.Remove(option);
@@ -497,27 +499,28 @@ public sealed partial class MainWindow : Window
 
     private void DrawReportedStatusFilters()
     {
-        if (!ImGui.CollapsingHeader("Reported status", ImGuiTreeNodeFlags.DefaultOpen)) return;
-        foreach (var (label, option) in new[]
+        if (!PlotWatchUi.ChevronHeader("Reported status", true, tooltip: "The status PaissaDB last reported for each plot.")) return;
+        foreach (var (label, option, tip) in new[]
         {
-            ("Accepting entries", PaissaStatusFilter.AcceptingEntries),
-            ("Results##reported", PaissaStatusFilter.Results),
-            ("Bidding unavailable", PaissaStatusFilter.Unavailable),
-            ("Not reported / Unrecognized", PaissaStatusFilter.Unknown),
+            ("Accepting entries", PaissaStatusFilter.AcceptingEntries, "Plots reported as accepting lottery entries."),
+            ("Results##reported", PaissaStatusFilter.Results, "Plots reported as in the results period."),
+            ("Bidding unavailable", PaissaStatusFilter.Unavailable, "Plots reported as not open for bidding."),
+            ("Not reported / Unrecognized", PaissaStatusFilter.Unknown, "Plots with no status report, or one PlotWatch does not recognize."),
         })
         {
             var selected = selectedStatuses.Contains(option);
-            if (!ImGui.Checkbox(label, ref selected)) continue;
+            if (!PlotWatchUi.Switch(label, ref selected, tip)) continue;
             if (selected) selectedStatuses.Add(option);
             else selectedStatuses.Remove(option);
         }
-        ImGui.Checkbox("Include outdated reports", ref includeOutdatedReports);
+        PlotWatchUi.Switch("Include outdated reports", ref includeOutdatedReports,
+            "Also show plots whose last status report has passed its deadline.");
     }
 
-    private static void DrawNullableIntCheckbox(string label, int? value, HashSet<int?> set)
+    private static void DrawNullableIntSwitch(string label, int? value, HashSet<int?> set)
     {
         var selected = set.Contains(value);
-        if (ImGui.Checkbox(label, ref selected))
+        if (PlotWatchUi.Switch(label, ref selected, $"Show {label.ToLowerInvariant()} plots."))
         {
             if (selected) set.Add(value);
             else set.Remove(value);
@@ -606,7 +609,7 @@ public sealed partial class MainWindow : Window
         if (housingRequestPending)
         {
             ImGui.SameLine();
-            if (ImGui.Button("Cancel"))
+            if (PlotWatchUi.Button("Cancel", "Cancel the housing cache request in progress."))
                 cancelHousingRequest();
         }
 
@@ -673,7 +676,7 @@ public sealed partial class MainWindow : Window
         ImGui.TableSetupColumn("Entries", ImGuiTableColumnFlags.None, 0, 8);
         ImGui.TableSetupColumn("Period ends", ImGuiTableColumnFlags.None, 0, 9);
         ImGui.TableSetupColumn("Last observed", ImGuiTableColumnFlags.None, 0, 10);
-        ImGui.TableHeadersRow();
+        PlotWatchUi.HeadersRow();
 
         var sortSpecs = ImGui.TableGetSortSpecs();
         if (sortSpecs.SpecsCount > 0)
@@ -708,7 +711,7 @@ public sealed partial class MainWindow : Window
                 ImGui.EndPopup();
             }
             else if (plotHovered)
-                PlotWatchTooltips.Show(tracked ? "Tracked on shared Dashboard. Right-click to travel or untrack." : "Right-click to travel or track on shared Dashboard.");
+                PlotWatchTooltips.Show(tracked ? "* = tracked on the shared Dashboard. Right-click to travel or untrack." : "Right-click to travel or track on the shared Dashboard. A * marks tracked plots.");
             ImGui.TableNextColumn(); ImGui.TextUnformatted(FormatHousingSize(plot.Size));
             ImGui.TableNextColumn(); ImGui.TextUnformatted(plot.Price?.ToString("N0") ?? "Unknown");
             ImGui.TableNextColumn(); ImGui.TextUnformatted(PaissaHousingPolicy.DescribeEligibility(plot.PurchaseSystem));
@@ -730,7 +733,8 @@ public sealed partial class MainWindow : Window
                     $"Source freshness: {freshness}");
             }
             ImGui.TableNextColumn();
-            ImGui.TextUnformatted(PaissaHousingPolicy.GetReportedStatusLabel(plot.LottoPhase, plot.LottoPhaseUntil, asOfUtc));
+            PlotWatchUi.InlinePill(PaissaHousingPolicy.GetReportedStatusLabel(plot.LottoPhase, plot.LottoPhaseUntil, asOfUtc),
+                StatusColor(plot.LottoPhase, PaissaHousingPolicy.GetReportedStatusTiming(plot.LottoPhase, plot.LottoPhaseUntil, asOfUtc) == PaissaReportTiming.Outdated));
             if (ImGui.IsItemHovered())
             {
                 var lines = new List<string> { PaissaHousingPolicy.GetReportedStatusExplanation(plot.LottoPhase, plot.LottoPhaseUntil, asOfUtc) };
@@ -776,9 +780,19 @@ public sealed partial class MainWindow : Window
         ImGui.EndTable();
         var worldLabel = selectedHousingWorldIds.Count == 1 ? "world" : "worlds";
         var summary = $"{rows.Count} plots · {selectedHousingWorldIds.Count} {worldLabel}";
-        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0f,
-            ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize(summary).X));
-        ImGui.TextUnformatted(summary);
+        PlotWatchUi.PillAtRight(summary, PlotWatchTheme.Current.Gold, "Plots matching the filters, across the selected worlds.");
+    }
+
+    private static Vector4 StatusColor(int? phase, bool outdated)
+    {
+        var theme = PlotWatchTheme.Current;
+        return outdated ? theme.Warn : phase switch
+        {
+            1 => theme.Good,
+            2 => theme.Accent,
+            3 => theme.Warn,
+            _ => theme.Dim,
+        };
     }
 
     private static string FormatHousingSize(int? size) => size switch
@@ -807,22 +821,22 @@ public sealed partial class MainWindow : Window
             .ToString(includeSeconds ? "MMM d HH:mm:ss" : "MMM d HH:mm");
     }
 
-    private static void DrawPlaceholder()
-        => ImGui.TextWrapped("This section is planned but not implemented yet. PlotWatch will not display fabricated housing or lottery data.");
-
     private void DrawSettings()
     {
-        ImGui.TextUnformatted("Preferences");
-        ImGui.Separator();
+        PlotWatchUi.BeginCard("preferences", "Preferences");
 
         ImGui.TextUnformatted("Default opening tab");
         var currentTab = configuration.DefaultTab;
         var currentName = ((PlotWatchTab)currentTab).ToString();
-        if (ImGui.BeginCombo("##default-tab", currentName))
+        ImGui.SetNextItemWidth(PlotWatchUi.ControlWidth);
+        PlotWatchUi.PushComboRound();
+        var tabOpen = ImGui.BeginCombo("##default-tab", currentName);
+        PlotWatchUi.PopComboRound();
+        if (tabOpen)
         {
-        foreach (var tab in Enum.GetValues<PlotWatchTab>())
-        {
-                if (tab == PlotWatchTab.Sweeps)
+            foreach (var tab in Enum.GetValues<PlotWatchTab>())
+            {
+                if (tab is PlotWatchTab.Sweeps or PlotWatchTab.Alerts)
                     continue;
                 var selected = currentTab == (int)tab;
                 if (ImGui.Selectable(tab.ToString(), selected))
@@ -837,74 +851,94 @@ public sealed partial class MainWindow : Window
 
             ImGui.EndCombo();
         }
+        PlotWatchUi.Tip("The tab PlotWatch shows when it opens.");
+
+        ImGui.TextUnformatted("Theme");
+        var themeIndex = Math.Max(0, Array.IndexOf(PlotWatchTheme.All, PlotWatchTheme.Get(configuration.ThemeId)));
+        if (PlotWatchUi.Segmented("theme", PlotWatchTheme.All.Select(theme => theme.Short).ToArray(), ref themeIndex,
+                PlotWatchTheme.All.Select(theme => theme.Id == PlotWatchTheme.DalamudId
+                    ? "Dalamud: use your current Dalamud colours."
+                    : $"{theme.Label}: colours taken from the PlotWatch icon.").ToArray(), fitWidth: true))
+        {
+            configuration.ThemeId = PlotWatchTheme.All[themeIndex].Id;
+            saveConfiguration();
+        }
 
         var textScale = configuration.TextScalePercent;
-        ImGui.SetNextItemWidth(220f * ImGuiHelpers.GlobalScale);
-        if (ImGui.SliderFloat("Text scale", ref textScale, 75f, 150f, "%.0f%%"))
+        if (PlotWatchUi.SliderValue("Text scale", ref textScale, 75f, 150f, PlotWatchUi.ControlWidth, "{0:0}%",
+                "Scale the text in the PlotWatch windows."))
         {
             configuration.TextScalePercent = textScale;
             saveConfiguration();
         }
 
+        var displayUtc = configuration.DisplayLotteryTimesInUtc;
+        if (PlotWatchUi.Switch("Display times in UTC", ref displayUtc, "Show lottery and bid times in UTC instead of your local time zone."))
+        {
+            configuration.DisplayLotteryTimesInUtc = displayUtc;
+            saveConfiguration();
+        }
+        PlotWatchUi.EndCard();
+
+        PlotWatchUi.BeginCard("notifications", "Notifications");
         var chat = configuration.ChatNotificationsEnabled;
-        if (ImGui.Checkbox("Enable chat notifications", ref chat))
+        if (PlotWatchUi.Switch("Enable chat notifications", ref chat, "Print lottery notifications to the chat window."))
         {
             configuration.ChatNotificationsEnabled = chat;
             saveConfiguration();
         }
 
         var toast = configuration.ToastNotificationsEnabled;
-        if (ImGui.Checkbox("Enable toast notifications", ref toast))
+        if (PlotWatchUi.Switch("Enable toast notifications", ref toast, "Show lottery notifications as on-screen toasts."))
         {
             configuration.ToastNotificationsEnabled = toast;
             saveConfiguration();
         }
 
         var sound = configuration.SoundNotificationsEnabled;
-        if (ImGui.Checkbox("Enable notification sound (off by default)", ref sound))
+        if (PlotWatchUi.Switch("Enable notification sound (off by default)", ref sound, "Play a sound with lottery notifications."))
         {
             configuration.SoundNotificationsEnabled = sound;
             saveConfiguration();
         }
+        PlotWatchUi.EndCard();
 
-        var displayUtc = configuration.DisplayLotteryTimesInUtc;
-        if (ImGui.Checkbox("Display times in UTC", ref displayUtc))
-        {
-            configuration.DisplayLotteryTimesInUtc = displayUtc;
-            saveConfiguration();
-        }
+        DrawDependencies();
 
+        PlotWatchUi.BeginCard("bid-capture", "Bid capture");
         var autoRecordBids = configuration.AutomaticallyRecordBids;
-        if (ImGui.Checkbox("Automatically record successful bids (off by default)", ref autoRecordBids))
+        if (PlotWatchUi.Switch("Automatically record successful bids (off by default)", ref autoRecordBids,
+                "Records bids you place manually from complete localized system messages, and updates matching outcomes from complete result dialogs.\n" +
+                "Never places bids, claims plots, or collects refunds. Independent of diagnostics; no native success hook or Timers required.\n" +
+                "Unverified entry type stays Unknown. Cached price and size are API reports, not proof of deposit paid.\n" +
+                "Failed captures appear in My Bids."))
         {
             configuration.AutomaticallyRecordBids = autoRecordBids;
             saveConfiguration();
         }
-        ImGui.TextWrapped("Records bids you place manually from complete localized system messages and updates matching bid outcomes from complete result dialogs. Never places bids, claims plots, or collects refunds. Independent of diagnostics; no native success hook or Timers required.");
-        ImGui.TextWrapped("Unverified entry type stays Unknown. Cached price/size are API reports, not proof of deposit paid. Failed captures appear in My Bids.");
+        PlotWatchUi.Wrapped("Records bids you place yourself. Never places bids, claims plots, or collects refunds.", PlotWatchTheme.Current.Dim);
+        PlotWatchUi.EndCard();
 
-        ImGui.Spacing();
         DrawBidStorageStatus();
         DrawCharacterManagement();
-        ImGui.Spacing();
         DrawDiagnostics();
     }
 
     private void DrawDiagnostics()
     {
-        ImGui.Separator();
-        ImGui.TextUnformatted("Diagnostics");
-        ImGui.TextWrapped("Open the separate diagnostics window for plugin status, dependency checks, and session results.");
-        if (ImGui.Button("Open diagnostics"))
+        PlotWatchUi.BeginCard("diagnostics", "Diagnostics");
+        PlotWatchUi.Wrapped("Open the separate diagnostics window for plugin status, dependency checks, and session results.");
+        if (PlotWatchUi.Button("Open diagnostics", "Open the read-only PlotWatch diagnostics window."))
             openDebugWindow();
 
         ImGui.TextUnformatted($"Configuration state: {diagnostics.ConfigurationStatus}");
+        PlotWatchUi.Wrapped($"Bid capture: {bidTracker.CaptureStatus}");
 
         if (diagnostics.ConfigurationStatus.StartsWith("Load failed", StringComparison.Ordinal))
         {
             ImGui.Separator();
-            ImGui.TextWrapped("Saved configuration could not be loaded. Changes will not overwrite it until you explicitly reset to defaults.");
-            if (ImGui.Button("Reset configuration to defaults"))
+            PlotWatchUi.Wrapped("Saved configuration could not be loaded. Changes will not overwrite it until you explicitly reset to defaults.");
+            if (PlotWatchUi.DangerButton("Reset configuration to defaults", tooltip: "Replace the saved configuration with defaults. Asks for confirmation first."))
             {
                 resetConfirmation.Request();
                 ImGui.OpenPopup("Confirm configuration reset");
@@ -912,6 +946,7 @@ public sealed partial class MainWindow : Window
 
             DrawResetConfirmation();
         }
+        PlotWatchUi.EndCard();
     }
 
     private void DrawResetConfirmation()
@@ -921,7 +956,7 @@ public sealed partial class MainWindow : Window
 
         ImGui.TextWrapped("This replaces the saved PlotWatch configuration with defaults. This cannot be undone.");
         ImGui.Spacing();
-        if (ImGui.Button("Reset and save"))
+        if (PlotWatchUi.DangerButton("Reset and save", tooltip: "Replace the saved configuration with defaults now."))
         {
             var result = resetConfirmation.Confirm();
             if (result.Succeeded)
@@ -929,7 +964,7 @@ public sealed partial class MainWindow : Window
         }
 
         ImGui.SameLine();
-        if (ImGui.Button("Cancel"))
+        if (PlotWatchUi.Button("Cancel", "Keep the saved configuration untouched."))
         {
             resetConfirmation.Cancel();
             ImGui.CloseCurrentPopup();

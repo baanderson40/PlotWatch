@@ -10,6 +10,8 @@ var tests = new (string Name, Action Test)[]
 {
     ("configuration defaults are safe", ConfigurationDefaults),
     ("configuration normalization migrates and clamps values", ConfigurationNormalization),
+    ("theme id repairs empty values and survives migration", ThemeIdNormalization),
+    ("number input reads digits and clamps", NumberInputParsing),
     ("configuration normalization repairs invalid tab", InvalidDefaultTab),
     ("removed unknown housing filters migrate out of saved preferences", RemovedUnknownHousingFilters),
     ("configuration migration preserves settings and defaults to local time", TimeDisplayMigration),
@@ -26,6 +28,7 @@ var tests = new (string Name, Action Test)[]
     ("per-action results retain findings independently", DiagnosticRunsRetainFindings),
     ("PaissaDB diagnostic failures preserve last successful data", PaissaDiagnosticsRetainLastGood),
     ("removed Sweeps default migrates without shifting tab values", RemovedSweepsTabMigration),
+    ("hidden Alerts default migrates to the dashboard", HiddenAlertsTabMigration),
     ("lottery schedule classifies exact phase boundaries", LotteryBoundaries),
     ("lottery schedule handles pre-anchor dates", LotteryBeforeAnchor),
     ("lottery period cards select active and next occurrences", LotteryPeriodOccurrences),
@@ -91,6 +94,30 @@ static void ConfigurationDefaults()
     Equal(true, config.ChatNotificationsEnabled);
     Equal(true, config.ToastNotificationsEnabled);
     Equal(false, config.SoundNotificationsEnabled);
+    Equal(Configuration.DefaultThemeId, config.ThemeId);
+}
+
+static void ThemeIdNormalization()
+{
+    var config = new Configuration { Version = 12, ThemeId = "ivory-sapphire" };
+    config.Normalize();
+    Equal("ivory-sapphire", config.ThemeId);
+    config.ThemeId = " ";
+    config.Normalize();
+    Equal(Configuration.DefaultThemeId, config.ThemeId);
+    config.ThemeId = "dalamud";
+    config.ResetToDefaults();
+    Equal(Configuration.DefaultThemeId, config.ThemeId);
+}
+
+static void NumberInputParsing()
+{
+    Equal(5000000, NumberInput.Parse("5,000,000", 0, 99999999));
+    Equal(5000, NumberInput.Parse("5 000", 0, 99999));
+    Equal(30, NumberInput.Parse("99", 1, 30));
+    Equal(1, NumberInput.Parse("", 1, 30));
+    Equal(1, NumberInput.Parse("abc", 1, 30));
+    Equal(60, NumberInput.Parse("99999999999999999999", 1, 60));
 }
 
 static void ConfigurationNormalization()
@@ -350,6 +377,13 @@ static void PaissaDiagnosticsRetainLastGood()
     Equal("Gilgamesh", diagnostics.PaissaWorlds[0].Name);
     Equal("HTTP 503; cached result retained", diagnostics.PaissaWorldsStatus);
     Equal(successTime, diagnostics.PaissaWorldsLastSuccessUtc);
+}
+
+static void HiddenAlertsTabMigration()
+{
+    var config = new Configuration { DefaultTab = (int)PlotWatchTab.Alerts };
+    config.Normalize();
+    Equal((int)PlotWatchTab.Dashboard, config.DefaultTab);
 }
 
 static void RemovedSweepsTabMigration()

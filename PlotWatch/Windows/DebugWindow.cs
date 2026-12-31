@@ -36,6 +36,7 @@ public sealed class DebugWindow : Window
     private bool probeNativeSuccess;
     private int probeNumericId;
     private string paissaStreamStatus = "Waiting for stream status...";
+    private PlotWatchTheme? activeTheme;
 
     public DebugWindow(Configuration configuration, PluginDiagnostics diagnostics, Action<DiagnosticAction> enqueueAction,
         HousingProbeState housingProbe, Action<HousingProbeOptions> armHousingProbe)
@@ -66,8 +67,7 @@ public sealed class DebugWindow : Window
 
             if (ImGui.BeginChild("##plotwatch-debug-navigation", new Vector2(navWidth, 0), true))
             {
-                ImGui.TextUnformatted("Diagnostics");
-                ImGui.Separator();
+                PlotWatchUi.SectionHeader("Diagnostics");
                 foreach (var item in Sections)
                 {
                     if (ImGui.Selectable(item.Label, selectedSection == item.Section, ImGuiSelectableFlags.None, new Vector2(0, 28f)))
@@ -93,23 +93,20 @@ public sealed class DebugWindow : Window
 
     public override void PreDraw()
     {
-        PlotWatchTheme.Push();
-        var scale = ImGuiHelpers.GlobalScale;
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 12f * scale);
-        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 8f * scale);
-        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 6f * scale);
+        activeTheme = PlotWatchTheme.Get(configuration.ThemeId);
+        activeTheme.Push();
     }
 
     public override void PostDraw()
     {
-        ImGui.PopStyleVar(3);
-        PlotWatchTheme.Pop();
+        activeTheme?.Pop();
+        activeTheme = null;
     }
 
     private void DrawSelectedSection()
     {
         var section = Sections.First(item => item.Section == selectedSection);
-        ImGui.TextUnformatted(section.Label);
+        PlotWatchUi.SectionHeader(section.Label);
         ImGui.TextWrapped(section.Description);
         ImGui.Separator();
 
@@ -154,42 +151,43 @@ public sealed class DebugWindow : Window
         ImGui.TextUnformatted($"Character available: {view.Context.CharacterAvailable}; home world: {view.Context.HomeWorld}; current world: {view.Context.CurrentWorld}");
         ImGui.TextUnformatted($"Territory: {view.Context.Territory}; client language: {view.Context.Language}");
         ImGui.TextWrapped($"Native success probe: {view.NativeProbeStatus}");
-        if (ImGui.Button("Check native compatibility")) enqueueAction(DiagnosticAction.InspectNativeCompatibility);
+        if (PlotWatchUi.Button("Check native compatibility", "Read-only check that the game build matches what the native probe supports.")) enqueueAction(DiagnosticAction.InspectNativeCompatibility);
         ImGui.SameLine();
         ImGui.BeginDisabled(view.Armed);
-        ImGui.Checkbox("All LogMessage IDs (metadata only, while armed)", ref probeAllLogIds);
-        ImGui.Checkbox("Discover addon lifecycle names (names only)", ref probeAddonNames);
-        ImGui.Checkbox("Native successful-entry probe (experimental, exact game build only)", ref probeNativeSuccess);
-        ImGui.SetNextItemWidth(180);
-        ImGui.InputInt("Numeric parameters for selected LogMessage ID (0 = off)", ref probeNumericId);
-        if (probeNumericId < 0) probeNumericId = 0;
-        if (ImGui.Button("Arm 15-second probe"))
+        PlotWatchUi.Switch("All LogMessage IDs (metadata only, while armed)", ref probeAllLogIds, "While armed, record metadata for every LogMessage ID. Argument values are withheld.");
+        PlotWatchUi.Switch("Discover addon lifecycle names (names only)", ref probeAddonNames, "While armed, record the names of addons as they open and close.");
+        PlotWatchUi.Switch("Native successful-entry probe (experimental, exact game build only)", ref probeNativeSuccess, "Experimental: observe the successful-entry message at the game's formatting queue. Only on the exact supported game build.");
+        ImGui.SetNextItemWidth(180f * ImGuiHelpers.GlobalScale);
+        PlotWatchUi.NumberField("Numeric parameters for selected LogMessage ID (0 = off)", ref probeNumericId, 0, int.MaxValue,
+            tooltip: "A LogMessage ID whose numeric parameters should be recorded. 0 turns this off.");
+        if (PlotWatchUi.Button("Arm 15-second probe", view.Armed ? "The probe is already armed." : "Start observing for 15 seconds with the options above."))
             armHousingProbe(new(probeAllLogIds, probeNumericId > 0 ? (uint)probeNumericId : null, probeAddonNames, probeNativeSuccess));
         ImGui.EndDisabled();
         ImGui.SameLine();
-        if (ImGui.Button("Stop")) enqueueAction(DiagnosticAction.StopHousingProbe);
+        if (PlotWatchUi.Button("Stop", "Stop the probe and invalidate its observation context.")) enqueueAction(DiagnosticAction.StopHousingProbe);
         ImGui.SameLine();
-        if (ImGui.Button("Clear results")) enqueueAction(DiagnosticAction.ClearHousingProbe);
-        if (ImGui.Button("Inspect sheet templates")) enqueueAction(DiagnosticAction.InspectHousingTemplates);
+        if (PlotWatchUi.DangerButton("Clear results", tooltip: "Clear the recorded probe events and templates.")) enqueueAction(DiagnosticAction.ClearHousingProbe);
+        if (PlotWatchUi.Button("Inspect sheet templates", "Read the localized message templates from the game's sheets.")) enqueueAction(DiagnosticAction.InspectHousingTemplates);
         ImGui.SameLine();
-        if (ImGui.Button("Copy diagnostic report")) ImGui.SetClipboardText(housingProbe.BuildReport(diagnostics.BuildId));
+        if (PlotWatchUi.Button("Copy diagnostic report", "Copy the full report, including templates, to the clipboard.")) ImGui.SetClipboardText(housingProbe.BuildReport(diagnostics.BuildId));
         ImGui.SameLine();
-        if (ImGui.Button("Copy events only")) ImGui.SetClipboardText(housingProbe.BuildReport(diagnostics.BuildId, includeTemplates: false));
+        if (PlotWatchUi.Button("Copy events only", "Copy only the recorded events, without templates, to the clipboard.")) ImGui.SetClipboardText(housingProbe.BuildReport(diagnostics.BuildId, includeTemplates: false));
         ImGui.TextWrapped("LogMessage IDs belong to the LogMessage sheet, NOT Addon/custom row IDs. All-ID tracing withholds argument values; numeric inspection requires a selected LogMessage ID. Strings, entities, Content IDs, 64-bit values and pointers are withheld. System chat/template matches are candidates only, not native identity proof.");
         ImGui.TextWrapped("Native mode observes only an exact localized successful-entry template at the SystemTalk formatting queue. Typed int32 arguments are copied without formatting or replaying messages. No native sheet/row identity is claimed; argument mapping still needs live verification. Purchase type remains unverified.");
 
-        if (ImGui.CollapsingHeader($"Sheet templates ({view.Templates.Count})"))
+        if (PlotWatchUi.ChevronHeader("Sheet templates##housing-templates", false, $"({view.Templates.Count})", "Localized message templates read from the game's sheets."))
         {
             foreach (var template in view.Templates)
             {
-                if (!ImGui.TreeNode($"{template.Sheet}/{template.Row}##housing-template-{template.Sheet}-{template.Row}")) continue;
+                if (!PlotWatchUi.ChevronHeader($"{template.Sheet}/{template.Row}##housing-template-{template.Sheet}-{template.Row}", false)) continue;
+                ImGui.Indent(14f * ImGuiHelpers.GlobalScale);
                 ImGui.TextUnformatted($"Column {template.Column}; language={template.Language}; lnums=[{string.Join(",", template.LocalNumbers)}]");
                 ImGui.TextWrapped(template.Structure);
                 ImGui.TextWrapped(template.Macro);
-                ImGui.TreePop();
+                ImGui.Unindent(14f * ImGuiHelpers.GlobalScale);
             }
         }
-        if (ImGui.CollapsingHeader("Test checklist"))
+        if (PlotWatchUi.ChevronHeader("Test checklist", false, tooltip: "Steps for validating the probe in game."))
         {
             ImGui.BulletText("A: inspect templates; confirm expected local-number references, not live values.");
             ImGui.BulletText("B: arm; open Duty > Timers > Estate > Housing Lottery Status; repeat and copy report.");
@@ -217,7 +215,7 @@ public sealed class DebugWindow : Window
         ImGui.TextUnformatted($"Last check: {diagnostics.LastCheckLocal?.ToString("yyyy-MM-dd HH:mm:ss") ?? "Not run"}");
         ImGui.TextWrapped($"Latest error: {diagnostics.LastError}");
         ImGui.Separator();
-        if (DrawActionButton("Run all checks"))
+        if (DrawActionButton("Run all checks", tooltip: "Run every diagnostic check."))
             enqueueAction(DiagnosticAction.RunAll);
     }
 
@@ -231,7 +229,7 @@ public sealed class DebugWindow : Window
         ImGui.TextUnformatted($"Toast notifications: {OnOff(configuration.ToastNotificationsEnabled)}");
         ImGui.TextUnformatted($"Sound notifications: {OnOff(configuration.SoundNotificationsEnabled)}");
         ImGui.Separator();
-        if (DrawActionButton("Inspect configuration"))
+        if (DrawActionButton("Inspect configuration", tooltip: "Read the current settings and persistence state."))
             enqueueAction(DiagnosticAction.InspectConfiguration);
     }
 
@@ -246,7 +244,7 @@ public sealed class DebugWindow : Window
         ImGui.TextUnformatted($"Debug window: {diagnostics.DebugWindowStatus}");
         ImGui.TextWrapped("These statuses report PlotWatch's tracked registrations; they do not prove a command dispatched or a callback fired.");
         ImGui.Separator();
-        if (DrawActionButton("Check commands and UI"))
+        if (DrawActionButton("Check commands and UI", tooltip: "Check command and window registrations."))
             enqueueAction(DiagnosticAction.InspectCommandsAndUi);
     }
 
@@ -255,7 +253,7 @@ public sealed class DebugWindow : Window
         ImGui.TextUnformatted($"Lifestream: {diagnostics.LifestreamStatus}");
         ImGui.TextWrapped("Lifestream detection reports installed and loaded metadata only. Compatibility and travel behavior are not validated.");
         ImGui.Separator();
-        if (DrawActionButton("Check dependencies"))
+        if (DrawActionButton("Check dependencies", tooltip: "Check whether Lifestream is installed and loaded."))
             enqueueAction(DiagnosticAction.InspectDependencies);
     }
 
@@ -264,7 +262,7 @@ public sealed class DebugWindow : Window
         ImGui.TextWrapped(diagnostics.LotteryClockStatus);
         ImGui.TextWrapped("Schedule calculations use the local system clock converted to UTC. The check is read-only and does not inspect bids or game state.");
         ImGui.Separator();
-        if (DrawActionButton("Inspect lottery clock"))
+        if (DrawActionButton("Inspect lottery clock", tooltip: "Read the calculated lottery schedule and time zone display."))
             enqueueAction(DiagnosticAction.InspectLotteryClock);
     }
 
@@ -279,7 +277,7 @@ public sealed class DebugWindow : Window
     private void DrawHistory()
     {
         ImGui.TextWrapped($"Latest error: {diagnostics.LastError}");
-        if (DrawActionButton("Clear displayed history"))
+        if (DrawActionButton("Clear displayed history", danger: true, tooltip: "Remove the diagnostic runs shown below. The checks themselves are unaffected."))
             enqueueAction(DiagnosticAction.ClearHistory);
 
         ImGui.Separator();
@@ -311,13 +309,14 @@ public sealed class DebugWindow : Window
             ImGui.BulletText($"[{finding.Severity}] {finding.Message}");
     }
 
-    private bool DrawActionButton(string label)
+    private bool DrawActionButton(string label, bool danger = false, string? tooltip = null)
     {
-        using var disabled = ImRaii.Disabled(diagnostics.IsRequestPending);
-        if (ImGui.Button(diagnostics.IsRequestPending ? "Check pending..." : label))
-            return true;
-
-        return false;
+        var pending = diagnostics.IsRequestPending;
+        using var disabled = ImRaii.Disabled(pending);
+        var text = pending ? "Check pending..." : label;
+        var clicked = danger ? PlotWatchUi.DangerButton(text) : ImGui.Button(text);
+        PlotWatchUi.Tip(tooltip ?? string.Empty, pending ? "Another diagnostic check is still running." : null);
+        return clicked;
     }
 
     private static string OnOff(bool value) => value ? "On" : "Off";
