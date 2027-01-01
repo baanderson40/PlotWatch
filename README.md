@@ -4,6 +4,10 @@
 
 Track housing lotteries, bids, and available plots.
 
+[![Latest version](https://img.shields.io/github/v/release/baanderson40/PlotWatch?style=for-the-badge&label=Latest%20version&color=4D7CE0)](https://github.com/baanderson40/PlotWatch/releases/latest)
+[![Total downloads](https://img.shields.io/github/downloads/baanderson40/PlotWatch/total?style=for-the-badge&label=Total%20downloads&color=4D7CE0)](https://github.com/baanderson40/PlotWatch/releases)
+[![Last release](https://img.shields.io/github/release-date/baanderson40/PlotWatch?style=for-the-badge&label=Last%20release&color=4D7CE0)](https://github.com/baanderson40/PlotWatch/releases/latest)
+
 ## Features
 
 - Nine-day housing lottery schedule with live countdowns, in local time or UTC.
@@ -17,7 +21,11 @@ Track housing lotteries, bids, and available plots.
 
 1. In game, open `/xlsettings` → **Experimental**.
 2. Under **Custom Plugin Repositories**, add:
-   `https://raw.githubusercontent.com/baanderson40/dalamud_plugins/main/repo.json`
+
+   ```text
+   https://raw.githubusercontent.com/baanderson40/dalamud_plugins/main/repo.json
+   ```
+
 3. Save, then install **PlotWatch** from `/xlplugins`.
 
 ## Requirements
